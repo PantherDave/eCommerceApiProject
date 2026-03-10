@@ -55,9 +55,13 @@ func (ms *MySQLStorer) UpdateProduct(ctx context.Context, p *Product) (*Product,
 }
 
 func (ms *MySQLStorer) DeleteProduct(ctx context.Context, id int64) error {
-	_, err := ms.db.ExecContext(ctx, "DELETE FROM products WHERE id = ?", id)
+	res, err := ms.db.ExecContext(ctx, "DELETE FROM products WHERE id = ?", id)
 	if err != nil {
 		return fmt.Errorf("error deleting product: %w", err)
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("no product found with ID %d", id)
 	}
 	return nil
 }

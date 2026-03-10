@@ -295,6 +295,14 @@ func TestDeleteProduct(t *testing.T) {
 				require.Error(t, err)
 			},
 		},
+		{
+			name: "product not found",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec("DELETE FROM products WHERE id = ?").WithArgs(productID).WillReturnError(fmt.Errorf("no product found with ID"))
+				err := st.DeleteProduct(context.Background(), productID)
+				require.Error(t, err)
+			},
+		},
 	}
 	for _, tc := range test_cases {
 		t.Run(tc.name, func(t *testing.T) {
