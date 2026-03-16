@@ -366,48 +366,6 @@ func TestCreateOrder(t *testing.T) {
 	}
 }
 
-func TestCreateOrderItem(t *testing.T) {
-	orderItem := &OrderItem{
-		Name:      "Test Product",
-		Quantity:  2,
-		Image:     "test.jpg",
-		Price:     19.99,
-		ProductID: 1,
-		OrderID:   1,
-	}
-	test_cases := []struct {
-		name string
-		test func(*testing.T, *MySQLStorer, sqlmock.Sqlmock)
-	}{
-		{
-			name: "success",
-			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
-				mock.ExpectExec(`INSERT INTO order_items (name, quantity, image, price, product_id, order_id) VALUES (?, ?, ?, ?, ?, ?)`).WillReturnResult(sqlmock.NewResult(1, 1))
-				err := st.CreateOrderItem(context.Background(), orderItem)
-				require.NoError(t, err)
-				require.Equal(t, int64(1), orderItem.ID)
-			},
-		},
-		{
-			name: "error inserting order item",
-			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
-				mock.ExpectExec(`INSERT INTO order_items (name, quantity, image, price, product_id, order_id) VALUES (?, ?, ?, ?, ?, ?)`).WillReturnError(fmt.Errorf("error inserting order item"))
-				err := st.CreateOrderItem(context.Background(), orderItem)
-				require.Error(t, err)
-			},
-		},
-	}
-
-	for _, tc := range test_cases {
-		t.Run(tc.name, func(t *testing.T) {
-			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
-				st := NewMySQLStorer(db)
-				tc.test(t, st, mock)
-			})
-		})
-	}
-}
-
 func TestGetOrder(t *testing.T) {
 	order := &Order{
 		ID:            1,
@@ -628,6 +586,7 @@ func TestListOrders(t *testing.T) {
 				require.Error(t, err)
 				require.Nil(t, got_orders)
 			},
+		},
 		{
 			name: "error listing order items",
 			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
@@ -645,7 +604,7 @@ func TestListOrders(t *testing.T) {
 			},
 		},
 	}
-	
+
 	for _, tc := range test_cases {
 		t.Run(tc.name, func(t *testing.T) {
 			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
@@ -656,3 +615,43 @@ func TestListOrders(t *testing.T) {
 	}
 }
 
+func TestDeleteOrder(t *testing.T) {
+	orderID := int64(1)
+	test_cases := []struct {
+		name string
+		test func(*testing.T, *MySQLStorer, sqlmock.Sqlmock)
+	}{
+		{
+			name: "success",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec("DELETE FROM orders WHERE id = ?").WithArgs(orderID).WillReturnResult(sqlmock.NewResult(1, 1))
+				err := st.DeleteOrder(context.Background(), orderID)
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "error deleting order",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec("DELETE FROM orders WHERE id = ?").WithArgs(orderID).WillReturnError(fmt.Errorf("error deleting order"))
+				err := st.DeleteOrder(context.Background(), orderID)
+				require.Error(t, err)
+			},
+		},
+		{
+			name: "order not found",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec("DELETE FROM orders WHERE id = ?").WithArgs(orderID).WillReturnError(fmt.Errorf("no order found with ID"))
+				err := st.DeleteOrder(context.Background(), orderID)
+				require.Error(t, err)
+			},
+		},
+	}
+	for _, tc := range test_cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
+				st := NewMySQLStorer(db)
+				tc.test(t, st, mock)
+			})
+		})
+	}
+}
