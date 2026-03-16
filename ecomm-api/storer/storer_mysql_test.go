@@ -245,7 +245,7 @@ func TestUpdateProduct(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, created_product)
 				require.Equal(t, int64(1), created_product.ID)
-				mock.ExpectExec(`UPDATE products SET name=?, image=?, category=?, description=?, rating=?, num_reviews=?, price=?, count_in_stock=? WHERE id=?`).WithArgs(updated_product.Name, updated_product.Image, updated_product.Category, updated_product.Description, updated_product.Rating, updated_product.NumReviews, updated_product.Price, updated_product.CountInStock, updated_product.ID).WillReturnResult(sqlmock.NewResult(1, 1))
+				mock.ExpectExec(`UPDATE products SET name=?, image=?, category=?, description=?, rating=?, num_reviews=?, price=?, count_in_stock=?, updated_at=? WHERE id=?`).WithArgs(updated_product.Name, updated_product.Image, updated_product.Category, updated_product.Description, updated_product.Rating, updated_product.NumReviews, updated_product.Price, updated_product.CountInStock, updated_product.UpdatedAt, updated_product.ID).WillReturnResult(sqlmock.NewResult(1, 1))
 				got_product, err := st.UpdateProduct(context.Background(), updated_product)
 				require.NoError(t, err)
 				require.NotNil(t, got_product)
@@ -256,7 +256,7 @@ func TestUpdateProduct(t *testing.T) {
 			name: "error updating product",
 
 			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
-				mock.ExpectExec(`UPDATE products SET name=?, image=?, category=?, description=?, rating=?, num_reviews=?, price=?, count_in_stock=? WHERE id=?`).WithArgs(updated_product.Name, updated_product.Image, updated_product.Category, updated_product.Description, updated_product.Rating, updated_product.NumReviews, updated_product.Price, updated_product.CountInStock, updated_product.ID).WillReturnError(fmt.Errorf("error updating product"))
+				mock.ExpectExec(`UPDATE products SET name=?, image=?, category=?, description=?, rating=?, num_reviews=?, price=?, count_in_stock=?, updated_at=? WHERE id=?`).WithArgs(updated_product.Name, updated_product.Image, updated_product.Category, updated_product.Description, updated_product.Rating, updated_product.NumReviews, updated_product.Price, updated_product.CountInStock, updated_product.UpdatedAt, updated_product.ID).WillReturnError(fmt.Errorf("error updating product"))
 				got_product, err := st.UpdateProduct(context.Background(), updated_product)
 				require.Error(t, err)
 				require.Nil(t, got_product)
@@ -313,3 +313,346 @@ func TestDeleteProduct(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateOrder(t *testing.T) {
+	order := &Order{
+		Items: []OrderItem{
+			{
+				Name:      "Test Product",
+				Quantity:  2,
+				Image:     "test.jpg",
+				Price:     19.99,
+				ProductID: 1,
+			},
+		},
+		PaymentMethod: "Credit Card",
+		TaxPrice:      1.50,
+		ShippingPrice: 5.00,
+		TotalPrice:    46.48,
+	}
+
+	test_cases := []struct {
+		name string
+		test func(*testing.T, *MySQLStorer, sqlmock.Sqlmock)
+	}{
+		{
+			name: "success",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec(`INSERT INTO orders (payment_method, tax_price, shipping_price, total_price) VALUES (?, ?, ?, ?)`).WillReturnResult(sqlmock.NewResult(1, 1))
+				created_order, err := st.CreateOrder(context.Background(), order)
+				require.NoError(t, err)
+				require.NotNil(t, created_order)
+				require.Equal(t, int64(1), created_order.ID)
+			},
+		},
+		{
+			name: "error inserting order",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec(`INSERT INTO orders (payment_method, tax_price, shipping_price, total_price) VALUES (?, ?, ?, ?)`).WillReturnError(fmt.Errorf("error inserting order"))
+				created_order, err := st.CreateOrder(context.Background(), order)
+				require.Error(t, err)
+				require.Nil(t, created_order)
+			},
+		},
+	}
+
+	for _, tc := range test_cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
+				st := NewMySQLStorer(db)
+				tc.test(t, st, mock)
+			})
+		})
+	}
+}
+
+func TestCreateOrderItem(t *testing.T) {
+	orderItem := &OrderItem{
+		Name:      "Test Product",
+		Quantity:  2,
+		Image:     "test.jpg",
+		Price:     19.99,
+		ProductID: 1,
+		OrderID:   1,
+	}
+	test_cases := []struct {
+		name string
+		test func(*testing.T, *MySQLStorer, sqlmock.Sqlmock)
+	}{
+		{
+			name: "success",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec(`INSERT INTO order_items (name, quantity, image, price, product_id, order_id) VALUES (?, ?, ?, ?, ?, ?)`).WillReturnResult(sqlmock.NewResult(1, 1))
+				err := st.CreateOrderItem(context.Background(), orderItem)
+				require.NoError(t, err)
+				require.Equal(t, int64(1), orderItem.ID)
+			},
+		},
+		{
+			name: "error inserting order item",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectExec(`INSERT INTO order_items (name, quantity, image, price, product_id, order_id) VALUES (?, ?, ?, ?, ?, ?)`).WillReturnError(fmt.Errorf("error inserting order item"))
+				err := st.CreateOrderItem(context.Background(), orderItem)
+				require.Error(t, err)
+			},
+		},
+	}
+
+	for _, tc := range test_cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
+				st := NewMySQLStorer(db)
+				tc.test(t, st, mock)
+			})
+		})
+	}
+}
+
+func TestGetOrder(t *testing.T) {
+	order := &Order{
+		ID:            1,
+		PaymentMethod: "Credit Card",
+		TaxPrice:      1.50,
+		ShippingPrice: 5.00,
+		TotalPrice:    46.48,
+		Items: []OrderItem{
+			{
+				ID:        1,
+				Name:      "Test Product",
+				Quantity:  2,
+				Image:     "test.jpg",
+				Price:     19.99,
+				ProductID: 1,
+				OrderID:   1,
+			},
+		},
+	}
+
+	test_cases := []struct {
+		name string
+		test func(*testing.T, *MySQLStorer, sqlmock.Sqlmock)
+	}{
+		{
+			name: "success",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				orderRows := sqlmock.NewRows([]string{"id", "payment_method", "tax_price", "shipping_price", "total_price"}).AddRow(order.ID, order.PaymentMethod, order.TaxPrice, order.ShippingPrice, order.TotalPrice)
+				mock.ExpectQuery("SELECT * FROM orders WHERE id = ?").WithArgs(order.ID).WillReturnRows(orderRows)
+				orderItemRows := sqlmock.NewRows([]string{"id", "name", "quantity", "image", "price", "product_id", "order_id"}).AddRow(order.Items[0].ID, order.Items[0].Name, order.Items[0].Quantity, order.Items[0].Image, order.Items[0].Price, order.Items[0].ProductID, order.Items[0].OrderID)
+				mock.ExpectQuery("SELECT * FROM order_items WHERE order_id = ?").WithArgs(order.ID).WillReturnRows(orderItemRows)
+				got_order, err := st.GetOrder(context.Background(), order.ID)
+				require.NoError(t, err)
+				require.NotNil(t, got_order)
+				require.Equal(t, order.ID, got_order.ID)
+				require.Equal(t, order.PaymentMethod, got_order.PaymentMethod)
+				require.Equal(t, order.TaxPrice, got_order.TaxPrice)
+				require.Equal(t, order.ShippingPrice, got_order.ShippingPrice)
+				require.Equal(t, order.TotalPrice, got_order.TotalPrice)
+				require.Len(t, got_order.Items, len(order.Items))
+				require.Equal(t, order.Items[0].ID, got_order.Items[0].ID)
+				require.Equal(t, order.Items[0].Name, got_order.Items[0].Name)
+				require.Equal(t, order.Items[0].Quantity, got_order.Items[0].Quantity)
+				require.Equal(t, order.Items[0].Image, got_order.Items[0].Image)
+				require.Equal(t, order.Items[0].Price, got_order.Items[0].Price)
+				require.Equal(t, order.Items[0].ProductID, got_order.Items[0].ProductID)
+				require.Equal(t, order.Items[0].OrderID, got_order.Items[0].OrderID)
+			},
+		},
+		{
+			name: "error getting order by ID",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("SELECT * FROM orders WHERE id = ?").WithArgs(order.ID).WillReturnError(fmt.Errorf("error getting order by ID"))
+				got_order, err := st.GetOrder(context.Background(), order.ID)
+				require.Error(t, err)
+				require.Nil(t, got_order)
+			},
+		},
+		{
+			name: "error getting order items",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				orderRows := sqlmock.NewRows([]string{"id", "payment_method", "tax_price", "shipping_price", "total_price"}).AddRow(order.ID, order.PaymentMethod, order.TaxPrice, order.ShippingPrice, order.TotalPrice)
+				mock.ExpectQuery("SELECT * FROM orders WHERE id = ?").WithArgs(order.ID).WillReturnRows(orderRows)
+				mock.ExpectQuery("SELECT * FROM order_items WHERE order_id = ?").WithArgs(order.ID).WillReturnError(fmt.Errorf("error getting order items"))
+				got_order, err := st.GetOrder(context.Background(), order.ID)
+				require.Error(t, err)
+				require.Nil(t, got_order)
+			},
+		},
+	}
+
+	for _, tc := range test_cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
+				st := NewMySQLStorer(db)
+				tc.test(t, st, mock)
+			})
+		})
+	}
+}
+
+func TestGetOrderStatusByID(t *testing.T) {
+	order := &Order{
+		ID:            1,
+		PaymentMethod: "Credit Card",
+		TaxPrice:      1.50,
+		ShippingPrice: 5.00,
+		TotalPrice:    46.48,
+	}
+
+	test_cases := []struct {
+		name string
+		test func(*testing.T, *MySQLStorer, sqlmock.Sqlmock)
+	}{
+		{
+			name: "success",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				orderRows := sqlmock.NewRows([]string{"id", "payment_method", "tax_price", "shipping_price", "total_price"}).AddRow(order.ID, order.PaymentMethod, order.TaxPrice, order.ShippingPrice, order.TotalPrice)
+				mock.ExpectQuery("SELECT * FROM orders WHERE id = ?").WithArgs(order.ID).WillReturnRows(orderRows)
+				got_order, err := st.GetOrderStatusByID(context.Background(), order.ID)
+				require.NoError(t, err)
+				require.NotNil(t, got_order)
+				require.Equal(t, order.ID, got_order.ID)
+				require.Equal(t, order.PaymentMethod, got_order.PaymentMethod)
+				require.Equal(t, order.TaxPrice, got_order.TaxPrice)
+				require.Equal(t, order.ShippingPrice, got_order.ShippingPrice)
+				require.Equal(t, order.TotalPrice, got_order.TotalPrice)
+			},
+		},
+		{
+			name: "error getting order by ID",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("SELECT * FROM orders WHERE id = ?").WithArgs(order.ID).WillReturnError(fmt.Errorf("error getting order by ID"))
+				got_order, err := st.GetOrderStatusByID(context.Background(), order.ID)
+				require.Error(t, err)
+				require.Nil(t, got_order)
+			},
+		},
+	}
+
+	for _, tc := range test_cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
+				st := NewMySQLStorer(db)
+				tc.test(t, st, mock)
+			})
+		})
+	}
+}
+
+func TestListOrders(t *testing.T) {
+	orders := []*Order{
+		{
+			ID:            1,
+			PaymentMethod: "Credit Card",
+			TaxPrice:      1.50,
+			ShippingPrice: 5.00,
+			TotalPrice:    46.48,
+			Items: []OrderItem{
+				{
+					ID:        1,
+					Name:      "Test Product",
+					Quantity:  2,
+					Image:     "test.jpg",
+					Price:     19.99,
+					ProductID: 1,
+					OrderID:   1,
+				},
+			},
+		},
+		{
+			ID:            2,
+			PaymentMethod: "PayPal",
+			TaxPrice:      2.00,
+			ShippingPrice: 10.00,
+			TotalPrice:    100.00,
+			Items: []OrderItem{
+				{
+					ID:        2,
+					Name:      "Test Product 2",
+					Quantity:  1,
+					Image:     "test2.jpg",
+					Price:     99.00,
+					ProductID: 2,
+					OrderID:   2,
+				},
+			},
+		},
+	}
+
+	test_cases := []struct {
+		name string
+		test func(*testing.T, *MySQLStorer, sqlmock.Sqlmock)
+	}{
+		{
+			name: "success",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				orderRows := sqlmock.NewRows([]string{"id", "payment_method", "tax_price", "shipping_price", "total_price"})
+				for _, o := range orders {
+					orderRows.AddRow(o.ID, o.PaymentMethod, o.TaxPrice, o.ShippingPrice, o.TotalPrice)
+				}
+				mock.ExpectQuery("SELECT * FROM orders").WillReturnRows(orderRows)
+				for _, o := range orders {
+					orderItemRows := sqlmock.NewRows([]string{"id", "name", "quantity", "image", "price", "product_id", "order_id"})
+					for _, oi := range o.Items {
+						orderItemRows.AddRow(oi.ID, oi.Name, oi.Quantity, oi.Image, oi.Price, oi.ProductID, oi.OrderID)
+					}
+					mock.ExpectQuery("SELECT * FROM order_items WHERE order_id = ?").WithArgs(o.ID).WillReturnRows(orderItemRows)
+				}
+				got_orders, err := st.ListOrders(context.Background())
+				require.NoError(t, err)
+				require.NotNil(t, got_orders)
+				require.Len(t, got_orders, len(orders))
+				for i, o := range orders {
+					require.Equal(t, o.ID, got_orders[i].ID)
+					require.Equal(t, o.PaymentMethod, got_orders[i].PaymentMethod)
+					require.Equal(t, o.TaxPrice, got_orders[i].TaxPrice)
+					require.Equal(t, o.ShippingPrice, got_orders[i].ShippingPrice)
+					require.Equal(t, o.TotalPrice, got_orders[i].TotalPrice)
+					require.Len(t, got_orders[i].Items, len(o.Items))
+					for j, oi := range o.Items {
+						require.Equal(t, oi.ID, got_orders[i].Items[j].ID)
+						require.Equal(t, oi.Name, got_orders[i].Items[j].Name)
+						require.Equal(t, oi.Quantity, got_orders[i].Items[j].Quantity)
+						require.Equal(t, oi.Image, got_orders[i].Items[j].Image)
+						require.Equal(t, oi.Price, got_orders[i].Items[j].Price)
+						require.Equal(t, oi.ProductID, got_orders[i].Items[j].ProductID)
+						require.Equal(t, oi.OrderID, got_orders[i].Items[j].OrderID)
+					}
+				}
+			},
+		},
+		{
+			name: "error listing orders",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("SELECT * FROM orders").WillReturnError(fmt.Errorf("error listing orders"))
+				got_orders, err := st.ListOrders(context.Background())
+				require.Error(t, err)
+				require.Nil(t, got_orders)
+			},
+		{
+			name: "error listing order items",
+			test: func(t *testing.T, st *MySQLStorer, mock sqlmock.Sqlmock) {
+				orderRows := sqlmock.NewRows([]string{"id", "payment_method", "tax_price", "shipping_price", "total_price"})
+				for _, o := range orders {
+					orderRows.AddRow(o.ID, o.PaymentMethod, o.TaxPrice, o.ShippingPrice, o.TotalPrice)
+				}
+				mock.ExpectQuery("SELECT * FROM orders").WillReturnRows(orderRows)
+				for _, o := range orders {
+					mock.ExpectQuery("SELECT * FROM order_items WHERE order_id = ?").WithArgs(o.ID).WillReturnError(fmt.Errorf("error listing order items"))
+				}
+				got_orders, err := st.ListOrders(context.Background())
+				require.Error(t, err)
+				require.Nil(t, got_orders)
+			},
+		},
+	}
+	
+	for _, tc := range test_cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withTestDB(t, func(db *sqlx.DB, mock sqlmock.Sqlmock) {
+				st := NewMySQLStorer(db)
+				tc.test(t, st, mock)
+			})
+		})
+	}
+}
+
